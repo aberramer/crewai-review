@@ -1,0 +1,46 @@
+name: Single CREW Review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Install scanners
+        run: |
+          pip install pip-audit || true
+          npm i -g @semgrep/semgrep || true
+          curl -s https://raw.githubusercontent.com/gitleaks/gitleaks/master/install.sh | bash || true
+          sudo wget -qO /usr/local/bin/hadolint https://github.com/hadolint/hadolint/releases/download/v2.12.0/hadolint-Linux-x86_64 || true
+          sudo chmod +x /usr/local/bin/hadolint || true
+          pip install ruff mypy || true
+          npm ci || true
+      - name: Run single-file pipeline
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          STRICT_GATE: "true"
+        run: |
+          python app.py > crewai_out.json
+      - id: build_out
+        run: |
+          echo 'json<<EOF' >> $GITHUB_OUTPUT
+          cat crewai_out.json >> $GITHUB_OUTPUT
+          echo 'EOF' >> $GITHUB_OUTPUT
+      - name: Comment summary
+        uses: thollander/actions-comment-pull-request@v3
+        with:
+          message: |
+            CREW-AI (single-file) sonuçları:
+            ```
+            ${{ steps.build_out.outputs.json }}
+            ```
